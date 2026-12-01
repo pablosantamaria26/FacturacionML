@@ -1123,6 +1123,8 @@ let extOtroCanal = null;          // facturas ya emitidas desde la Caja / a mano
 const deCaja = t => !!(t && t.otroCanal && t.otroCanal.tipo !== "posible");
 let extNunca = null;              // lista de «nunca facturar» (empleados, familia, personal) — 24/11/2026
 const deNunca = t => !!(t && t.excluido);
+const esPropia = t => !!(t && t.excluido && t.excluido.motivo === "propia");   // transferencia entre cuentas propias (01/12/2026)
+let extCuenta = null;             // de qué cuenta es el extracto (01/12/2026): la cuenta corriente se factura con artículos de Queruclor
 
 // ── Archivo seleccionado ──────────────────────────────────────
 document.getElementById("extFileInput").addEventListener("change", function() {
@@ -1199,6 +1201,7 @@ async function extEsperarAnalisis(jobId, btn) {
         extOrnella = estado.ornella || null;
         extOtroCanal = estado.otroCanal || null;
         extNunca = estado.nuncaFacturar || null;
+        extCuenta = estado.cuenta || null;
         extTransferencias = (estado.transferencias || []).map((t, i) => ({
           ...t,
           id: i,
@@ -1353,20 +1356,32 @@ function extRenderImpuestos() {
   const imp = extImpuestos;
   if (!imp) { box.style.display = "none"; return; }
   const movs = Array.isArray(imp.movimientos) ? imp.movimientos : [];
-  const RET = ["ARBA_REC", "SIRCREB", "PERC_IVA", "LEY25413_DB", "LEY25413_CR"];
+  const RET = ["ARBA_REC", "SIRCREB", "PERC_IIBB_BA", "PERC_IVA", "IVA_BANCO", "LEY25413_DB", "LEY25413_CR"];
+  const GASTO = ["SELLOS", "INTERES", "COMISION", "SEGURO_SALDO"];
   const suma = f => movs.filter(f).reduce((s, m) => s + Number(m.importe || 0), 0);
-  const ret = suma(m => RET.includes(m.regimen)), pagos = suma(m => !RET.includes(m.regimen));
+  const ret = suma(m => RET.includes(m.regimen)), gastos = suma(m => GASTO.includes(m.regimen)), pagos = suma(m => !RET.includes(m.regimen) && !GASTO.includes(m.regimen));
   const desde = String(imp.desde || "").split("-").reverse().join("/");
   box.innerHTML = movs.length
-    ? `${ico("bank", "ic-sm")}<span><b>Retenciones e impuestos del banco:</b> ${movs.length} movimiento${movs.length !== 1 ? "s" : ""} desde el ${escHtml(desde)} · retenido $${formatMoneyAR(ret)}${pagos ? ` · pagos ARBA/AFIP $${formatMoneyAR(pagos)}` : ""}${(imp.aRevisar || []).length ? ` · <b>${imp.aRevisar.length} a revisar</b>` : ""}. Al facturar van al contador en el reporte, sin repetir lo ya enviado.</span>`
+    ? `${ico("bank", "ic-sm")}<span><b>Retenciones, impuestos y gastos del banco:</b> ${movs.length} movimiento${movs.length !== 1 ? "s" : ""} desde el ${escHtml(desde)} · deducible $${formatMoneyAR(ret)}${gastos ? ` · gastos bancarios $${formatMoneyAR(gastos)}` : ""}${pagos ? ` · pagos y préstamos $${formatMoneyAR(pagos)}` : ""}${(imp.aRevisar || []).length ? ` · <b>${imp.aRevisar.length} a revisar</b>` : ""}. Al facturar van al contador en el reporte, sin repetir lo ya enviado.</span>`
     : `${ico("bank", "ic-sm")}<span>Este extracto no trae retenciones ni impuestos nuevos desde el ${escHtml(desde)}.</span>`;
   box.style.display = "";
 }
 
 // ── Renderizar paso 2: lista de transferencias ────────────────
+// ── De qué cuenta es el extracto (01/12/2026) ──────────────────
+function extRenderCuenta() {
+  const box = document.getElementById("extCuentaInfo"); if (!box) return;
+  const c = extCuenta;
+  if (!c || (c.tipo !== "corriente" && c.tipo !== "ahorro")) { box.style.display = "none"; return; }
+  const propias = extTodasTransferencias.filter(esPropia).length;
+  box.innerHTML = `${ico("bank", "ic-sm")}<span><b>${escHtml(c.nombre || ("Cuenta " + c.tipo))}.</b> Las facturas de este extracto salen con artículos de <b>Queruclor</b>.${propias ? ` ${propias} transferencia${propias !== 1 ? "s son" : " es"} entre tus cuentas (no se factura${propias !== 1 ? "n" : ""}).` : ""}</span>`;
+  box.style.display = "";
+}
+
 function extRenderStep2() {
   document.getElementById("extStep1").classList.remove("active");
   document.getElementById("extStep2").classList.add("active");
+  extRenderCuenta();
   extRenderOrnella();
   extRenderCaja();
   extRenderNunca();
@@ -1418,6 +1433,7 @@ function extRenderList() {
 
     let estado;
     if (t.yaFacturado) estado = `<span class="tag tag-green tag-dot">Ya facturada</span>`;
+    else if (esPropia(t)) estado = `<span class="tag tag-dot" title="Transferencia entre tus cuentas (mismo CUIT): no es una venta">Cuenta propia</span>`;
     else if (deNunca(t)) estado = `<span class="tag tag-dot" title="En tu lista de nunca facturar: ${escHtml(t.excluido.texto || "")}">No facturar</span>`;
     else if (deOrnella(t)) estado = `<span class="tag tag-violet tag-dot" title="Alquiler de Ornella, ya facturado por ella${t.ornella.comprobante ? " (" + escHtml(t.ornella.comprobante) + ")" : ""}">De Ornella</span>`;
     else if (t.ornella && t.ornella.tipo === "posible") estado = `<span class="tag tag-amber tag-dot" title="Coincide importe y fecha con un pago de Ornella sin documento cargado">${t.incluida ? "¿Ornella? · tildada" : "¿De Ornella?"}</span>`;
@@ -1432,8 +1448,8 @@ function extRenderList() {
       <div class="tr-fecha">${escHtml(t.fecha || "—")}</div>
       <div class="tr-main">
         <div class="tr-nombre">${escHtml(t.nombre)}</div>
-        <div class="tr-meta">${escHtml(t.fecha || "Sin fecha")}${t.descripcion ? " · " + escHtml(t.descripcion) : ""}${t.referencia ? " · Ref. " + escHtml(t.referencia) : ""}${deOrnella(t) ? " · facturada por Ornella" + (t.ornella.comprobante ? " (" + escHtml(t.ornella.comprobante) + ")" : "") : t.ornella && t.ornella.tipo === "posible" ? " · coincide con un pago de Ornella sin documento: revisar" : deCaja(t) ? " · paga la " + escHtml(t.otroCanal.comprobante) + " (" + escHtml(t.otroCanal.motivo || "") + ")" : t.otroCanal ? " · ¿paga la " + escHtml(t.otroCanal.comprobante) + "? " + escHtml(t.otroCanal.motivo || "") + ": revisar" : deNunca(t) ? " · en tu lista de nunca facturar (" + escHtml(t.excluido.texto || "") + ")" : ""}</div>
-        ${t.yaFacturado || deOrnella(t) ? "" : deNunca(t) ? `<button type="button" class="link-btn tr-nunca" onclick="event.stopPropagation();nuncaQuitar('${escHtml(t.cuitEdit || t.cuit || "")}')">Quitar de «nunca facturar»</button>` : `<button type="button" class="link-btn tr-nunca" onclick="event.stopPropagation();nuncaElegir(${t.id})">No facturar nunca</button>`}
+        <div class="tr-meta">${escHtml(t.fecha || "Sin fecha")}${t.descripcion ? " · " + escHtml(t.descripcion) : ""}${t.referencia ? " · Ref. " + escHtml(t.referencia) : ""}${deOrnella(t) ? " · facturada por Ornella" + (t.ornella.comprobante ? " (" + escHtml(t.ornella.comprobante) + ")" : "") : t.ornella && t.ornella.tipo === "posible" ? " · coincide con un pago de Ornella sin documento: revisar" : deCaja(t) ? " · paga la " + escHtml(t.otroCanal.comprobante) + " (" + escHtml(t.otroCanal.motivo || "") + ")" : t.otroCanal ? " · ¿paga la " + escHtml(t.otroCanal.comprobante) + "? " + escHtml(t.otroCanal.motivo || "") + ": revisar" : esPropia(t) ? " · transferencia entre tus cuentas: no se factura" : deNunca(t) ? " · en tu lista de nunca facturar (" + escHtml(t.excluido.texto || "") + ")" : ""}</div>
+        ${t.yaFacturado || deOrnella(t) || esPropia(t) ? "" : deNunca(t) ? `<button type="button" class="link-btn tr-nunca" onclick="event.stopPropagation();nuncaQuitar('${escHtml(t.cuitEdit || t.cuit || "")}')">Quitar de «nunca facturar»</button>` : `<button type="button" class="link-btn tr-nunca" onclick="event.stopPropagation();nuncaElegir(${t.id})">No facturar nunca</button>`}
       </div>
       <div class="tr-cuit">
         <input class="transfer-cuit-input" type="tel" inputmode="numeric" maxlength="11" aria-label="CUIT"
@@ -1530,7 +1546,8 @@ window.extFacturar = async function() {
       })),
       condicionVenta: "Transferencia Bancaria",
       emailReporte: "santamariapablodaniel@gmail.com",
-      impuestos: extImpuestos
+      impuestos: extImpuestos,
+      cuenta: extCuenta
     };
 
     const despierto = await wakeServer(() => {
@@ -1632,7 +1649,8 @@ window.extConfirmarTodo = async function() {
       })),
       condicionVenta: "Transferencia Bancaria",
       emailReporte: "santamariapablodaniel@gmail.com",
-      impuestos: extImpuestos
+      impuestos: extImpuestos,
+      cuenta: extCuenta
     };
 
     const despierto = await wakeServer(() => {
