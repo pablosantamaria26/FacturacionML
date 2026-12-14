@@ -32,6 +32,13 @@ const urlDescargaPdf = (pdfUrl, comprobante, cliente) => {
   const sep = pdfUrl.includes("?") ? "&" : "?";
   return `${pdfUrl}${sep}download=${encodeURIComponent(nombrePdfComprobante(comprobante, cliente))}`;
 };
+// 14/12/2026: link público del comprobante (facturas.mercadolimpio.ar/f/<nombre-del-pdf>) para WhatsApp y compartir:
+// la vista previa muestra el logo, el cliente y el total, y la página tiene el botón al PDF. El PDF sigue en Supabase.
+// Si la URL no es la del storage conocido, se devuelve tal cual.
+const linkPublicoFactura = pdfUrl => {
+  const m = String(pdfUrl || "").match(/\/facturas-pdf\/pdf\/([A-Za-z0-9_-]+)\.pdf(?:$|\?)/);
+  return m ? `https://facturas.mercadolimpio.ar/f/${m[1]}` : String(pdfUrl || "");
+};
 
 let itemsGlobal = [];
 let domicilioRemitoGlobal = "";
@@ -893,12 +900,12 @@ function showSuccessModal(data) {
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
             await navigator.share({ files: [file], title: "Factura Mercado Limpio", text: `$${formatMoneyAR(f.total)} · CAE: ${f.cae}` });
           } else {
-            await navigator.share({ title: "Factura Mercado Limpio", url: f.pdfUrl });
+            await navigator.share({ title: "Factura Mercado Limpio", url: linkPublicoFactura(f.pdfUrl) });
           }
         } catch (e) { if (e.name !== "AbortError") window.open(f.pdfUrl, "_blank"); }
       };
     }
-    mk("a", "btn btn-wa", "chat", `Link del PDF por WhatsApp${sufijo}`, { href: `https://wa.me/?text=${encodeURIComponent(`Factura Mercado Limpio\nTotal: $${formatMoneyAR(f.total)}\nCAE: ${f.cae}\nPDF: ${f.pdfUrl}`)}`, target: "_blank" });
+    mk("a", "btn btn-wa", "chat", `Link de la factura por WhatsApp${sufijo}`, { href: `https://wa.me/?text=${encodeURIComponent(`Factura ${f.comprobante || ""} de Mercado Limpio\nCliente: ${data.receptor?.nombre || ""}\nTotal: $${formatMoneyAR(f.total)}\nCAE: ${f.cae}\n${linkPublicoFactura(f.pdfUrl)}`)}`, target: "_blank" });
   });
 
   if (facturas.length > 0 && !simulado) {
