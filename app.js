@@ -1723,6 +1723,7 @@ async function extMostrarProgreso(jobId, total) {
       if (txtEl) txtEl.textContent =
         estado.estado === "terminado"   ? "Proceso completado" :
         estado.estado === "interrumpido" ? "Proceso interrumpido" :
+        estado.enCola ? "En cola: primero termina el otro extracto" :
         `Procesando… ${pct}%`;
       if (cntEl) cntEl.textContent = `${estado.progreso} / ${estado.total}`;
       if (detEl) detEl.textContent =
@@ -1736,6 +1737,7 @@ async function extMostrarProgreso(jobId, total) {
           showToast("El servidor se reinició a mitad de proceso. Volvé a facturar el extracto: lo ya emitido se omite automáticamente.", "error");
         }
         extRenderResultados(estado);
+        extAvisoReporte(estado);
         return;
       }
     } catch (e) {
@@ -1746,6 +1748,19 @@ async function extMostrarProgreso(jobId, total) {
       }
     }
   }
+}
+
+// ── El mail al contador (16/12/2026): sale uno solo con las dos cuentas ──
+function extAvisoReporte(estado) {
+  const r = estado && estado.reporte, box = document.getElementById("extResultados");
+  if (!r || !box || estado.estado !== "terminado") return;
+  const otra = r.cuentas && r.cuentas.length === 1 ? (r.cuentas[0] === "corriente" ? "la cuenta única" : "la cuenta corriente") : "";
+  const d = document.createElement("div");
+  d.className = "aviso aviso-info"; d.id = "extReporteInfo"; d.style.marginBottom = "12px";
+  d.innerHTML = `${ico("mail", "ic-sm")}<span>${r.otras > 0 ? "El mail al contador sale cuando termine el otro extracto: <b>uno solo con las dos cuentas</b>."
+    : otra ? `El mail al contador espera 10 minutos por si subís <b>${otra}</b>: sale uno solo con las dos. Si no la subís, sale solo con esta.`
+    : "El mail al contador sale ahora, con todo lo de esta corrida."}</span>`;
+  box.prepend(d);
 }
 
 function extRenderResultados(data) {
