@@ -35,9 +35,12 @@ const urlDescargaPdf = (pdfUrl, comprobante, cliente) => {
 // 14/12/2026: link público del comprobante (facturas.mercadolimpio.ar/f/<nombre-del-pdf>) para WhatsApp y compartir:
 // la vista previa muestra el logo, el cliente y el total, y la página tiene el botón al PDF. El PDF sigue en Supabase.
 // Si la URL no es la del storage conocido, se devuelve tal cual.
+// 16/12/2026: link corto facturas.mercadolimpio.ar/<pv>-<nro>-<clave> (la clave es el primer sufijo del nombre del PDF).
 const linkPublicoFactura = pdfUrl => {
   const m = String(pdfUrl || "").match(/\/facturas-pdf\/pdf\/([A-Za-z0-9_-]+)\.pdf(?:$|\?)/);
-  return m ? `https://facturas.mercadolimpio.ar/f/${m[1]}` : String(pdfUrl || "");
+  if (!m) return String(pdfUrl || "");
+  const c = m[1].match(/^[A-Za-z]+_(\d{1,5})-(\d{1,8})_([A-Za-z0-9]{6,12})_[A-Za-z0-9]+$/);
+  return c ? `https://facturas.mercadolimpio.ar/${Number(c[1])}-${Number(c[2])}-${c[3]}` : `https://facturas.mercadolimpio.ar/f/${m[1]}`;
 };
 
 let itemsGlobal = [];
