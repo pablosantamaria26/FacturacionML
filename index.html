@@ -190,13 +190,15 @@
             <input type="email" id="email" placeholder="Se recuerda por CUIT" autocomplete="email" inputmode="email">
           </div>
           <div class="field field-full">
-            <label>Descripción <span class="opt">(opcional)</span></label>
-            <div class="chips">
-              <button type="button" class="chip" onclick="presetDetalle('Artículos varios marca Make')">Make</button>
-              <button type="button" class="chip" onclick="presetDetalle('Artículos Romil')">Romil</button>
-              <button type="button" class="chip" onclick="presetDetalle('Artículos de limpieza varios')">Varios</button>
+            <label>Artículos de la factura</label>
+            <div class="chips" id="modoItems" role="radiogroup" aria-label="Artículos de la factura">
+              <button type="button" class="chip" data-modo="mezcla" role="radio" onclick="elegirModoItems('mezcla')">Mezcla de todo</button>
+              <button type="button" class="chip" data-modo="make" role="radio" onclick="elegirModoItems('make')">Make y otros</button>
+              <button type="button" class="chip" data-modo="queruclor" role="radio" onclick="elegirModoItems('queruclor')">Queruclor</button>
+              <button type="button" class="chip" data-modo="texto" role="radio" onclick="elegirModoItems('texto')">Una línea</button>
             </div>
-            <textarea id="detalle" rows="2" placeholder="Opcional si subís un remito"></textarea>
+            <div class="items-auto" id="itemsAuto" hidden></div>
+            <textarea id="detalle" rows="2" placeholder="Descripción de la única línea (por ejemplo: Artículos de limpieza varios)" hidden></textarea>
           </div>
         </div>
         <button class="link-btn link-danger" onclick="abrirAnulacionManual()"><svg class="ic ic-sm"><use href="#i-ban"/></svg>Anular factura de otro mes</button>

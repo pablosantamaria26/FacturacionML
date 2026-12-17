@@ -44,6 +44,10 @@ const linkPublicoFactura = pdfUrl => {
 };
 
 let itemsGlobal = [];
+/* 17/12/2026 — Factura manual «confeccionada»: con el monto, el servidor arma los renglones con artículos reales.
+   itemsFuente: "remito" (PDF o foto: no se tocan), "auto" (los armó el servidor o es la línea única), null (no hay). */
+let itemsFuente = null, itemsArmadoClave = "", itemsArmando = null, itemsArmadoN = 0;
+let modoItems = (() => { try { return localStorage.getItem("ml_modo_items") || "mezcla"; } catch { return "mezcla"; } })();
 let domicilioRemitoGlobal = "";
 let subtotalBrutoGlobal = 0;
 let descuentoPctGlobal = 0;
@@ -320,6 +324,78 @@ function setBtnState(state, text) {
 
 window.presetDetalle = function (txt) { haptic(); detalleInput.value = txt; triggerPreviewNow(); };
 
+// ── Artículos de la factura manual (17/12/2026) ──────────────────
+const NOMBRE_MODO = { mezcla: "Mezcla de todo", make: "Make y otros", queruclor: "Queruclor", texto: "Una línea" };
+const fuenteItem = d => /CAJA X/.test(d) ? "Queruclor" : (String(d).match(/^(Make|Romyl|Samantha|Todoesponja)\b/) || [])[1] || "";
+function pintarModoItems() {
+  document.querySelectorAll("#modoItems .chip").forEach(b => { const on = b.dataset.modo === modoItems; b.classList.toggle("active", on); b.setAttribute("aria-checked", on); });
+  detalleInput.hidden = modoItems !== "texto" || itemsFuente === "remito";
+}
+function pintarItemsAuto(aviso) {
+  const box = document.getElementById("itemsAuto"); if (!box) return;
+  if (itemsFuente === "remito") { box.hidden = true; return; }
+  if (aviso) { box.hidden = false; box.innerHTML = `<div class="ia-aviso">${aviso}</div>`; return; }
+  if (itemsFuente !== "auto" || !itemsGlobal.length || modoItems === "texto") { box.hidden = true; box.innerHTML = ""; return; }
+  const marcas = [...new Set(itemsGlobal.map(it => fuenteItem(it.descripcion)).filter(Boolean))];
+  box.innerHTML = itemsGlobal.map(it => `<div class="ia-fila"><span class="ia-q">${escHtml(it.cantidad)} ×</span><span class="ia-d">${escHtml(it.descripcion)}</span><span class="ia-s">$${formatMoneyAR(it.subtotalConIva)}</span></div>`).join("") +
+    `<div class="ia-pie"><span>${itemsGlobal.length} renglones${marcas.length ? " · " + escHtml(marcas.join(", ")) : ""}</span><button type="button" class="link-btn" onclick="otraCombinacion()">${ico("refresh", "ic-sm")}Otra combinación</button></div>`;
+  box.hidden = false;
+}
+window.elegirModoItems = function (modo) {
+  haptic(); modoItems = modo; try { localStorage.setItem("ml_modo_items", modo); } catch {}
+  if (itemsFuente === "remito") showToast("La factura usa los artículos del remito. Para cambiarlos, cambiá el monto.", "success");
+  pintarModoItems(); itemsArmadoClave = ""; triggerPreviewNow();
+};
+window.otraCombinacion = function () { haptic(); itemsArmadoClave = ""; asegurarItems(true).then(() => triggerPreviewNow()); };
+
+/* Deja itemsGlobal listo para el monto escrito. Devuelve una promesa: la vista previa y la emisión la esperan. */
+function asegurarItems(forzar) {
+  if (itemsFuente === "remito") {
+    const m = parseMontoInput();
+    if (!m || Math.abs(m - totalFinalGlobal) < 0.005) return Promise.resolve();
+    // Cambiaron el monto de un remito: los artículos del remito ya no sirven, se arma la factura con el monto nuevo.
+    itemsFuente = null; itemsGlobal = []; domicilioRemitoGlobal = ""; subtotalBrutoGlobal = 0; descuentoPctGlobal = 0; descuentoImporteGlobal = 0;
+    const r = document.getElementById("resumenExtraccion"); if (r) r.style.display = "none";
+    showToast("Cambiaste el monto: se arman artículos nuevos para ese monto.", "success");
+  }
+  pintarModoItems();
+  const m = parseMontoInput();
+  if (!m) { if (itemsFuente === "auto") { itemsGlobal = []; itemsFuente = null; totalFinalGlobal = 0; } pintarItemsAuto(); return Promise.resolve(); }
+  if (modoItems === "texto") {
+    itemsGlobal = [{ descripcion: detalleInput.value.trim() || "Artículos de limpieza varios", cantidad: 1, precioConIva: m, subtotalConIva: m }];
+    itemsFuente = "auto"; totalFinalGlobal = m; itemsArmadoClave = "texto"; pintarItemsAuto();
+    if (btnEmitir.classList.contains("btn-success")) setBtnState("ready");
+    return Promise.resolve();
+  }
+  const clave = modoItems + "|" + m;
+  if (!forzar && itemsFuente === "auto" && itemsArmadoClave === clave && itemsGlobal.length) return itemsArmando || Promise.resolve();
+  const n = ++itemsArmadoN;
+  pintarItemsAuto(`<span class="spinner spinner-sm spinner-dark"></span> Armando los artículos de la factura…`);
+  itemsArmando = fetchWithRetry(`${BASE}/items-sugeridos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ monto: m, modo: modoItems }) }, { maxRetries: 2, timeoutMs: 60000 })
+    .then(r => r.json()).then(j => {
+      if (n !== itemsArmadoN) return;                      // llegó tarde: ya hay un pedido más nuevo
+      if (!j.ok || !Array.isArray(j.items) || !j.items.length) throw new Error(j.message || "sin artículos");
+      itemsGlobal = j.items; itemsFuente = "auto"; itemsArmadoClave = clave; totalFinalGlobal = m;
+      if (btnEmitir.classList.contains("btn-success")) setBtnState("ready");   // es otra factura: el botón vuelve a «Emitir factura»
+      domicilioRemitoGlobal = ""; subtotalBrutoGlobal = 0; descuentoPctGlobal = 0; descuentoImporteGlobal = 0; parteActual = 1;
+      pintarItemsAuto();
+    }).catch(e => {
+      if (n !== itemsArmadoN) return;
+      // Sin servidor: la factura sale en una línea (como antes), avisando.
+      itemsGlobal = [{ descripcion: detalleInput.value.trim() || "Artículos de limpieza varios", cantidad: 1, precioConIva: m, subtotalConIva: m }];
+      itemsFuente = "auto"; itemsArmadoClave = ""; totalFinalGlobal = m;
+      pintarItemsAuto(`No se pudieron armar los artículos (${escHtml(e.message || "sin conexión")}): por ahora sale en una sola línea. <button type="button" class="link-btn" onclick="otraCombinacion()">Reintentar</button>`);
+    }).finally(() => { if (n === itemsArmadoN) itemsArmando = null; });
+  return itemsArmando;
+}
+/* Después de emitir: la próxima factura arranca de cero (antes quedaba el renglón de la anterior y se volvía a usar). */
+function olvidarItems() {
+  itemsGlobal = []; itemsFuente = null; itemsArmadoClave = ""; totalFinalGlobal = 0;
+  domicilioRemitoGlobal = ""; subtotalBrutoGlobal = 0; descuentoPctGlobal = 0; descuentoImporteGlobal = 0; parteActual = 1;
+  pintarItemsAuto();
+}
+pintarModoItems();
+
 // ============================================
 // INPUTS → PREVIEW
 // ============================================
@@ -386,6 +462,7 @@ async function leerPDF(event) {
     descuentoImporteGlobal = Number(res.descuentoImporte || 0);
     totalFinalGlobal       = Number(res.total || 0);
     itemsGlobal            = Array.isArray(res.items) ? res.items : [];
+    itemsFuente            = "remito"; pintarItemsAuto(); pintarModoItems();
     parteActual            = 1;
     if (cuitInput)  cuitInput.value  = res.cuit || "";
     if (cuitInput && res.cuit) autoFillEmailSiVacio(res.cuit);
@@ -421,6 +498,7 @@ function mostrarResumenExtraccion(res) {
 // VISTA PREVIA
 // ============================================
 async function generarVistaPrevia() {
+  await asegurarItems();
   const cuit = cuitInput.value.trim();
   const detalleManual = detalleInput.value.trim();
   let items = itemsGlobal.map(it => {
@@ -498,6 +576,7 @@ window.emitir = async function () {
   haptic();
   const cuit = cuitInput.value.trim();
   if (!cuit || cuit.length !== 11) return showToast("CUIT debe tener 11 dígitos", "error");
+  await asegurarItems();
 
   let items = itemsGlobal.map(it => {
     const d = String(it.descripcion || "").trim();
@@ -550,6 +629,7 @@ window.emitir = async function () {
     stopEmisionProgress();
     setBtnState("success", "¡Factura Autorizada por ARCA!");
     guardarEnHistorialLocal(j, payload);
+    olvidarItems();
     if (payload.emailCliente) saveEmailCuit(payload.cuitCliente, payload.emailCliente);
     showSuccessModal(j);
 
@@ -596,6 +676,7 @@ window.emitir = async function () {
     stopEmisionProgress();
     setBtnState("success", "¡Factura Autorizada!");
     guardarEnHistorialLocal(j, payload);
+    olvidarItems();
     showSuccessModal(j);
   } catch (e) {
     stopEmisionProgress();

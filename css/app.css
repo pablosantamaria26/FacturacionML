@@ -271,6 +271,15 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; backgr
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .chip:hover { border-color: var(--orange); color: var(--orange); }
+.chip.active { border-color: var(--orange); background: var(--orange-50); color: var(--orange-600); }
+/* 17/12/2026: renglones que arma el servidor para la factura manual */
+.items-auto { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); font-size: 13px; }
+.items-auto .ia-fila { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.items-auto .ia-q { font-weight: 700; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.items-auto .ia-d { min-width: 0; overflow-wrap: anywhere; }
+.items-auto .ia-s { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.items-auto .ia-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 12px; color: var(--text-2); }
+.items-auto .ia-aviso { padding: 10px 12px; color: var(--text-2); }
 
 .cliente-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); }
 .cliente-info strong { font-weight: 700; }

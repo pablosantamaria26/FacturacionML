@@ -241,6 +241,7 @@
     if (!validar()) return;
     const d = datos;
     const { subtotal, total } = calcular();
+    itemsFuente = "remito";
     itemsGlobal = d.items.map((it) => ({
       cantidad: it.cantidad, descripcion: it.descripcion.trim(),
       precioConIva: round2(it.precio), subtotalConIva: round2(it.cantidad * it.precio),
@@ -251,6 +252,7 @@
     totalFinalGlobal = total;
     domicilioRemitoGlobal = d.domicilio || "";
     parteActual = 1;
+    if (typeof pintarItemsAuto === "function") { pintarItemsAuto(); pintarModoItems(); }
     $("cuit").value = d.cuit;
     $("monto").value = String(total).replace(".", ",");
     if (d.email && d.email.includes("@")) { $("email").value = d.email; saveEmailCuit(d.cuit, d.email); }
