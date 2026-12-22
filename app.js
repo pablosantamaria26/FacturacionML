@@ -69,7 +69,6 @@ let resumenMes  = new Date().getMonth() + 1; // 1-12
 setTimeout(() => {
   ['https://api-mercadolimpio.onrender.com/health', 'https://afip-worker.onrender.com/health']
     .forEach(url => fetch(url, { method: 'GET', mode: 'no-cors' }).catch(() => {}));
-  fetch('https://gjeyvbidomxzofcdycya.supabase.co/rest/v1/', { method: 'HEAD', mode: 'no-cors' }).catch(() => {});
 }, 50);
 
 // ============================================
@@ -629,6 +628,7 @@ window.emitir = async function () {
     stopEmisionProgress();
     setBtnState("success", "¡Factura Autorizada por ARCA!");
     guardarEnHistorialLocal(j, payload);
+    window.UI?.actualizarPendientes?.(); setTimeout(() => window.UI?.actualizarPendientes?.(), 60000);
     olvidarItems();
     if (payload.emailCliente) saveEmailCuit(payload.cuitCliente, payload.emailCliente);
     showSuccessModal(j);
@@ -676,6 +676,7 @@ window.emitir = async function () {
     stopEmisionProgress();
     setBtnState("success", "¡Factura Autorizada!");
     guardarEnHistorialLocal(j, payload);
+    window.UI?.actualizarPendientes?.(); setTimeout(() => window.UI?.actualizarPendientes?.(), 60000);
     olvidarItems();
     showSuccessModal(j);
   } catch (e) {
@@ -2549,6 +2550,7 @@ window.confirmarReenvioEmail = async function() {
     haptic("success");
     showToast(`✅ Email enviado a ${emailDestino}`, "success");
     if (ref.cuit) saveEmailCuit(ref.cuit, emailDestino);
+    window.UI?.actualizarPendientes?.();
   } catch (e) {
     haptic("error");
     showToast("❌ " + (e.message || "Error al reenviar email"), "error");

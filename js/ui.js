@@ -279,22 +279,49 @@
       });
     } catch {}
     // Facturas autorizadas cuyo email falló (solo "failed": "pending" es normal en las de extracto)
-    for (const [a, m] of [[hoy.getFullYear(), hoy.getMonth() + 1], mesAnterior(hoy.getFullYear(), hoy.getMonth() + 1)]) {
-      try {
-        const r = await fetch(`${BASE}/admin/facturas-mes?${new URLSearchParams({ anio: a, mes: m })}`, { signal: AbortSignal.timeout(20000) });
-        const j = await r.json();
-        for (const f of (j.facturas || [])) {
-          if (f.emailStatus !== "failed" || f.anulado || f.tipoCbte !== "FA") continue;
-          const datos = attrJson({ comprobante: f.comprobante, nombre: f.nombre, total: f.total, cuit: f.cuit, emailTo: f.emailTo });
-          items.push({
-            tono: "tone-blue", icono: "mail", titulo: "Factura autorizada · el email no salió",
-            texto: `${escHtml(f.comprobante)} · ${escHtml(f.nombre)} · $${formatMoneyAR(f.total)}. La factura es válida; solo falló el envío.`,
-            acciones: [["Reenviar email", `UI.cerrarPendientes();abrirModalReenviarEmail(${datos})`]],
-          });
-        }
-      } catch {}
+    for (const f of await emailsFallidos()) {
+      const datos = attrJson({ comprobante: f.comprobante, nombre: f.nombre, total: f.total, cuit: f.cuit, emailTo: f.emailTo });
+      items.push({
+        tono: "tone-blue", icono: "mail", titulo: "Factura autorizada · el email no salió",
+        texto: `${escHtml(f.comprobante)} · ${escHtml(f.nombre)} · $${formatMoneyAR(f.total)}. La factura es válida; solo falló el envío.`,
+        acciones: [["Reenviar email", `UI.cerrarPendientes();abrirModalReenviarEmail(${datos})`]],
+      });
     }
     return items;
+  }
+  // 22/12/2026: una sola consulta liviana al servidor (/admin/emails-fallidos) en vez de traer dos meses enteros.
+  // Si falla, se conserva la última lista buena. Vuelta atrás sin publicar: localStorage ml_pend_viejo = "1".
+  let fallidosMemoria = [];
+  let fallidosLeidoEl = 0;
+  async function emailsFallidosCaminoViejo() {
+    const lista = [];
+    for (const [a, m] of [[hoy.getFullYear(), hoy.getMonth() + 1], mesAnterior(hoy.getFullYear(), hoy.getMonth() + 1)]) {
+      const r = await fetch(`${BASE}/admin/facturas-mes?${new URLSearchParams({ anio: a, mes: m })}`, { signal: AbortSignal.timeout(20000) });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error("facturas-mes " + r.status);
+      for (const f of (j.facturas || [])) if (f.emailStatus === "failed" && !f.anulado && f.tipoCbte === "FA") lista.push(f);
+    }
+    return lista;
+  }
+  async function emailsFallidos() {
+    try {
+      let viejo = false;
+      try { viejo = localStorage.getItem("ml_pend_viejo") === "1"; } catch {}
+      let lista = null;
+      if (!viejo) {
+        const r = await fetch(`${BASE}/admin/emails-fallidos?${new URLSearchParams({ anio: hoy.getFullYear(), mes: hoy.getMonth() + 1 })}`, { signal: AbortSignal.timeout(20000) });
+        if (r.status === 404) viejo = true;                      // servidor todavía sin la ruta nueva
+        else {
+          const j = await r.json();
+          if (!r.ok || !j.ok || !Array.isArray(j.facturas)) throw new Error("emails-fallidos " + r.status);
+          lista = j.facturas;
+        }
+      }
+      if (viejo) lista = await emailsFallidosCaminoViejo();
+      fallidosMemoria = lista;
+      fallidosLeidoEl = Date.now();
+    } catch {}
+    return fallidosMemoria;
   }
   async function actualizarPendientes() {
     const items = await calcularPendientes();
@@ -386,7 +413,13 @@
   cargarKPIs();
   actualizarPendientes();
   pintarPrevia();
-  setInterval(() => { actualizarPendientes(); }, 5 * 60 * 1000);
+  // Antes: cada 5 min aunque nadie mirara. Ahora: al volver a la app si pasaron más de 5 min (además de al abrir,
+  // al abrir Pendientes, después de emitir o reenviar y cada 30 min con la app a la vista).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - fallidosLeidoEl > 5 * 60 * 1000) actualizarPendientes();
+  });
+  // Techo: con la app a la vista y sin tocar, una relectura cada 30 min (antes eran dos consultas pesadas cada 5).
+  setInterval(() => { if (document.visibilityState === "visible") actualizarPendientes(); }, 30 * 60 * 1000);
 
   window.UI = {
     origen, marcarOrigen, toggleRecientes, resumenPrevia, abrirPendientes, cerrarPendientes: () => cerrar("pend"),
